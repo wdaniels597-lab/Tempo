@@ -243,10 +243,15 @@ func anyValue(value *commonv1.AnyValue) any {
 }
 
 func durationMs(span *tracev1.Span) int64 {
-	if span.GetEndTimeUnixNano() < span.GetStartTimeUnixNano() {
+	start := span.GetStartTimeUnixNano()
+	end := span.GetEndTimeUnixNano()
+	// A start of 0 is unset (OTLP starts are non-zero); treating it as the epoch
+	// would report a multi-decade duration against a real end. An end before the
+	// start is likewise unusable.
+	if start == 0 || end < start {
 		return 0
 	}
-	return int64((span.GetEndTimeUnixNano() - span.GetStartTimeUnixNano()) / 1_000_000)
+	return int64((end - start) / 1_000_000)
 }
 
 func statusToString(status *tracev1.Status) string {

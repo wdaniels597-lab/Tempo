@@ -2,6 +2,7 @@ package tracediff
 
 import (
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/grafana/tempo/pkg/tempopb"
@@ -309,11 +310,13 @@ func TestDiffWarnsAndUsesRawHighCardinalitySpanName(t *testing.T) {
 
 func TestDiffReportsModifiedSpanFields(t *testing.T) {
 	traceID := []byte("trace-id-0000001")
+	// Realistic (non-zero) starts so durations use a usable OTLP start (unset
+	// reports 0).
 	base := traceWithNamedSpans(
-		spanForNormalizeTest(traceID, "root", "", "checkout", "POST /checkout", tracev1.Span_SPAN_KIND_SERVER, 0, 100, tracev1.Status_STATUS_CODE_OK),
+		spanForNormalizeTest(traceID, "root", "", "checkout", "POST /checkout", tracev1.Span_SPAN_KIND_SERVER, summaryTestStartMs, summaryTestStartMs+100, tracev1.Status_STATUS_CODE_OK),
 	)
 	compare := traceWithNamedSpans(
-		spanForNormalizeTest(traceID, "root", "", "checkout", "POST /checkout", tracev1.Span_SPAN_KIND_SERVER, 0, 250, tracev1.Status_STATUS_CODE_ERROR),
+		spanForNormalizeTest(traceID, "root", "", "checkout", "POST /checkout", tracev1.Span_SPAN_KIND_SERVER, summaryTestStartMs, summaryTestStartMs+250, tracev1.Status_STATUS_CODE_ERROR),
 	)
 
 	got, err := Diff(base, compare, FormatTracePatchV0)
@@ -420,6 +423,39 @@ func TestDiffReportsArraySpanAttributeChanges(t *testing.T) {
 			After:  []any{"a", "c"},
 		},
 	}, got.Modified[0].Changes)
+}
+
+func TestDiffTreatsIdenticalNaNAttributesAsUnchanged(t *testing.T) {
+	traceID := []byte("trace-id-0000001")
+	makeSpan := func() *tracev1.Span {
+		span := spanForNormalizeTest(traceID, "root", "", "checkout", "POST /checkout", tracev1.Span_SPAN_KIND_SERVER, summaryTestStartMs, summaryTestStartMs+100, tracev1.Status_STATUS_CODE_OK)
+		span.Attributes = append(span.Attributes, doubleAttribute("score", math.NaN()))
+		return span
+	}
+
+	got, err := Diff(traceWithNamedSpans(makeSpan()), traceWithNamedSpans(makeSpan()), FormatTracePatchV0)
+	require.NoError(t, err)
+	// NaN != NaN under ==, but two attributes that are both NaN must not be
+	// reported as a spurious modification.
+	assert.Equal(t, 0, got.Stats.AttributeChanges)
+	assert.Empty(t, got.Modified)
+}
+
+func TestDiffReportsNaNToValueAttributeChange(t *testing.T) {
+	traceID := []byte("trace-id-0000001")
+	baseSpan := spanForNormalizeTest(traceID, "root", "", "checkout", "POST /checkout", tracev1.Span_SPAN_KIND_SERVER, summaryTestStartMs, summaryTestStartMs+100, tracev1.Status_STATUS_CODE_OK)
+	baseSpan.Attributes = append(baseSpan.Attributes, doubleAttribute("latency", math.NaN()))
+	compareSpan := spanForNormalizeTest(traceID, "root", "", "checkout", "POST /checkout", tracev1.Span_SPAN_KIND_SERVER, summaryTestStartMs, summaryTestStartMs+100, tracev1.Status_STATUS_CODE_OK)
+	compareSpan.Attributes = append(compareSpan.Attributes, doubleAttribute("latency", 1.5))
+
+	got, err := Diff(traceWithNamedSpans(baseSpan), traceWithNamedSpans(compareSpan), FormatTracePatchV0)
+	require.NoError(t, err)
+	// A NaN that becomes a finite value is a real change and must be reported.
+	assert.Equal(t, 1, got.Stats.AttributeChanges)
+	require.Len(t, got.Modified, 1)
+	require.Len(t, got.Modified[0].Changes, 1)
+	assert.Equal(t, OperationModify, got.Modified[0].Changes[0].Op)
+	assert.Equal(t, "latency", got.Modified[0].Changes[0].Target.Key)
 }
 
 func traceWithSpans(traceID []byte, spanIDs ...[]byte) *tempopb.Trace {
