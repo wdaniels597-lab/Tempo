@@ -3,6 +3,7 @@ package tracediff
 import (
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 
 	"github.com/grafana/tempo/pkg/tempopb"
@@ -214,7 +215,15 @@ func valuesEqual(a, b any) bool {
 		return ok && av == bv
 	case float64:
 		bv, ok := b.(float64)
-		return ok && av == bv
+		if !ok {
+			return false
+		}
+		// NaN != NaN under ==, but two attributes that are both NaN should be
+		// treated as unchanged rather than reported as a spurious modification.
+		if math.IsNaN(av) && math.IsNaN(bv) {
+			return true
+		}
+		return av == bv
 	case []byte:
 		bv, ok := b.([]byte)
 		if !ok || len(av) != len(bv) {

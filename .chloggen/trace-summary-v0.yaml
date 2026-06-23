@@ -1,0 +1,6 @@
+change_type: feature
+component: tempo-cli
+note: Add an experimental trace summary command for comparing two traces from local JSON files or fetched by ID from the Tempo API.
+issues: []
+subtext:
+user: carles-grafana

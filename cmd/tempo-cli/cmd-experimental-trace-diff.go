@@ -71,6 +71,17 @@ func readTraceJSONFile(path string) (*tempopb.Trace, error) {
 }
 
 func unmarshalTraceByIDResponse(bytes []byte) (*tempopb.Trace, bool) {
+	resp, ok := unmarshalTraceByIDResponseFull(bytes)
+	if !ok {
+		return nil, false
+	}
+	return resp.Trace, true
+}
+
+// unmarshalTraceByIDResponseFull parses a v2 TraceByIDResponse wrapper, returning
+// the full response so callers can inspect Status/Message. It reports false when
+// the bytes are not a wrapper with a populated Trace.
+func unmarshalTraceByIDResponseFull(bytes []byte) (*tempopb.TraceByIDResponse, bool) {
 	resp := &tempopb.TraceByIDResponse{}
 	if err := jsonpb.UnmarshalString(string(bytes), resp); err != nil {
 		return nil, false
@@ -78,5 +89,5 @@ func unmarshalTraceByIDResponse(bytes []byte) (*tempopb.Trace, bool) {
 	if resp.Trace == nil {
 		return nil, false
 	}
-	return resp.Trace, true
+	return resp, true
 }

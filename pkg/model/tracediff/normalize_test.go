@@ -160,3 +160,28 @@ func TestSpanNameHasHighCardinalityToken(t *testing.T) {
 		})
 	}
 }
+
+func TestDurationMs(t *testing.T) {
+	// A realistic (~2023) start in unix nanos; an unset (0) start against an end
+	// this large would report ~decades if not guarded.
+	const realisticStart = uint64(1_700_000_000_000_000_000)
+	tests := []struct {
+		name  string
+		start uint64
+		end   uint64
+		want  int64
+	}{
+		{name: "normal span", start: realisticStart, end: realisticStart + 100_000_000, want: 100},
+		{name: "zero-length span", start: realisticStart, end: realisticStart, want: 0},
+		{name: "unset start with realistic end", start: 0, end: realisticStart, want: 0},
+		{name: "unset start with small end", start: 0, end: 90_000_000, want: 0},
+		{name: "both unset", start: 0, end: 0, want: 0},
+		{name: "end before start", start: realisticStart + 100, end: realisticStart, want: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			span := &tracev1.Span{StartTimeUnixNano: tt.start, EndTimeUnixNano: tt.end}
+			assert.Equal(t, tt.want, durationMs(span))
+		})
+	}
+}
